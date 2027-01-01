@@ -1,20 +1,22 @@
 services:
   nodeseek:
-    image: ghcr.io/dongbo501/nodeseek-panel:${IMAGE_VARIANT:-latest}
-    build:
-      context: .
-      args:
-        VARIANT: ${IMAGE_VARIANT:-latest}
+    # latest 含登录浏览器。只需手动填写凭证时可改为 :slim。
+    image: ghcr.io/dongbo501/nodeseek-panel:latest
     container_name: nodeseek-panel
     restart: unless-stopped
     ports:
-      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-8080}:8080"
-    dns:
-      - "${HOST_DNS:-172.17.0.1}"
+      # 默认仅限本机。局域网访问可改为 "0.0.0.0:8080:8080" 并配置防火墙。
+      - "127.0.0.1:8080:8080"
+    # 默认使用 Docker 的 DNS。宿主机在网桥地址提供 DNS 服务时可取消下两行注释。
+    # dns:
+    #   - "172.17.0.1"
     environment:
       TZ: Asia/Shanghai
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?请复制 .env.example 为 .env 并设置至少 12 位管理密码}
-      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # 留空时首次启动自动生成密码，用 docker compose logs nodeseek 查看。
+      # 也可在本地填入至少 12 个字符的强密码，切勿上传含密码的文件。
+      ADMIN_PASSWORD: ""
+      # 使用 HTTPS 反向代理时改为 "true"。
+      COOKIE_SECURE: "false"
     volumes:
       - nodeseek-data:/data
     shm_size: 512mb

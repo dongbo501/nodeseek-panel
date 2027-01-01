@@ -20,63 +20,37 @@
 
 ![管理面板预览](docs/panel-preview.jpg)
 
-## 快速部署
+## 单文件部署
 
-需要 Docker Engine 和 Docker Compose v2。建议至少 1 GB 可用内存，打开浏览器时建议预留 2 GB。完整版仅在登录期间启动浏览器进程。发布镜像使用 zstd 压缩，旧版 Docker 如无法拉取，可升级 Docker 或按[本地构建与测试](#本地构建与测试)从源码构建。
+安装 Docker Engine 和 Docker Compose v2 后，只需一份 [`compose.yaml`](https://raw.githubusercontent.com/dongbo501/nodeseek-panel/main/compose.yaml)。Compose 直接拉取已发布的镜像，无需克隆仓库、准备环境文件或在本地构建。
 
-```bash
-git clone https://github.com/dongbo501/nodeseek-panel.git
-cd nodeseek-panel
-cp .env.example .env
-```
+### 首次启动
 
-编辑 `.env`，设置自己的管理密码（至少 12 位）：
-
-```dotenv
-ADMIN_PASSWORD=这里替换为至少12位的独立强密码
-IMAGE_VARIANT=latest
-BIND_ADDRESS=127.0.0.1
-PORT=8080
-COOKIE_SECURE=false
-HOST_DNS=172.17.0.1
-```
-
-使用精简版时将 `.env` 中的 `IMAGE_VARIANT` 设为 `slim`，使用完整版时设为 `latest` 或省略。修改后执行下方的拉取和启动命令即可，无需删除数据卷。
-
-容器默认把 DNS 请求交给宿主机的 `172.17.0.1`（常见 Linux Docker 网桥地址）。宿主机需在该地址的 TCP/UDP 53 端口提供 DNS 服务；使用自定义网桥、Docker Desktop 或 OrbStack 时，请将 `HOST_DNS` 改为容器可访问且提供 DNS 服务的宿主机 IP。详见 [宿主机 DNS 配置](docs/DEPLOY.md#宿主机-dns)。
+在新目录中执行以下命令。使用 NAS 或容器管理面板时，也可以直接把 [Compose 文件内容](compose.yaml) 粘贴到项目编辑器中部署。
 
 ```bash
-docker compose pull
+mkdir nodeseek-panel && cd nodeseek-panel
+curl -fsSLo compose.yaml https://raw.githubusercontent.com/dongbo501/nodeseek-panel/main/compose.yaml
 docker compose up -d
+docker compose logs -f nodeseek
 ```
 
-访问 [http://127.0.0.1:8080](http://127.0.0.1:8080)，使用 `.env` 中的密码登录。默认只允许本机访问。远程服务器可使用 SSH 转发：
+首次启动时，在日志中找到「首次启动管理密码」并妥善保存。按 Ctrl+C 退出日志查看，容器会继续运行。打开 [http://127.0.0.1:8080](http://127.0.0.1:8080) 登录。重建容器时会沿用数据卷中的密码哈希，日志不会再次显示密码。
 
-```bash
-ssh -L 8080:127.0.0.1:8080 user@your-server
-```
+### 直接修改 compose.yaml
 
-然后在自己的电脑打开同一地址。需要局域网访问时，将 `BIND_ADDRESS` 改成 `0.0.0.0` 并重新 `docker compose up -d`，通过 `http://服务器IP:8080` 访问；公网请配合 HTTPS 反向代理和防火墙，配置示例见 [部署教程](docs/DEPLOY.md)。
+| 需要调整的项目 | 改法 |
+| --- | --- |
+| 精简版 | 把 `image` 末尾的 `:latest` 改为 `:slim` |
+| 固定管理密码 | 把 `ADMIN_PASSWORD: ""` 的空字符串替换为至少 12 个字符的强密码。不要分享或提交含密码的文件 |
+| 主机端口 | 例如改成 `"127.0.0.1:18081:8080"`，容器端口仍为 `8080` |
+| 局域网访问 | 将 `ports` 改成 `"0.0.0.0:8080:8080"`，用防火墙限制访问范围 |
+| HTTPS 反向代理 | 启用 HTTPS 后设置 `COOKIE_SECURE: "true"`，参见[部署教程](docs/DEPLOY.md#https-反向代理) |
+| 自定义 DNS | 默认由 Docker 解析。如需指定宿主机 DNS，取消 `dns` 段的注释并填写[可达的地址](docs/DEPLOY.md#宿主机-dns) |
 
-### 不使用 Compose
+修改后执行 `docker compose up -d`。默认仅限本机访问，远程服务器也可以用 `ssh -L 8080:127.0.0.1:8080 user@your-server` 转发到本机。建议至少 1 GB 可用内存，打开浏览器时建议预留 2 GB。发布镜像使用 zstd 压缩，旧版 Docker 如无法拉取，可升级 Docker 或按[本地构建与测试](#本地构建与测试)从源码构建。
 
-```bash
-docker run -d --name nodeseek-panel --restart unless-stopped \
-  -p 127.0.0.1:8080:8080 \
-  --dns 172.17.0.1 \
-  --shm-size=512m \
-  --cap-drop=ALL --security-opt=no-new-privileges:true \
-  -v nodeseek-data:/data \
-  ghcr.io/dongbo501/nodeseek-panel:latest
-
-docker logs nodeseek-panel
-```
-
-使用精简版时将镜像名末尾的 `:latest` 改为 `:slim`。
-
-`--dns` 请按宿主机实际 DNS 地址调整。`docker run --env-file .env` 不会自动应用 `HOST_DNS`，必须显式传入 `--dns`。
-
-未设置 `ADMIN_PASSWORD` 时首次启动自动生成管理密码，仅在容器日志中显示一次，密码哈希保存在数据卷中。也可以使用 `--env-file .env` 指定密码。管理员密码与 NodeSeek 账号密码相互独立。
+**从旧版升级**时请保留原部署目录、Compose 项目名和数据卷。旧版 `.env` 里的设置不会自动带入。若要沿用原密码、端口或 DNS，请在首次重建前把这些值填入本地 `compose.yaml`，详见[迁移说明](docs/DEPLOY.md#从旧版迁移)。
 
 ## 配置账号：两种方式
 
@@ -179,8 +153,11 @@ docker compose down
 ## 本地构建与测试
 
 ```bash
-docker compose build
-docker compose up -d --no-build --pull never
+# 在源码仓库根目录执行，标签应与 compose.yaml 中的 image 一致
+docker build -t ghcr.io/dongbo501/nodeseek-panel:latest .
+# 如需精简版，改用以下命令并将 compose.yaml 中的镜像标签改为 slim
+# docker build --build-arg VARIANT=slim -t ghcr.io/dongbo501/nodeseek-panel:slim .
+docker compose up -d --pull never
 
 # Python 3.12 推荐；测试不访问 NodeSeek，不使用你的真实 Cookie
 python3 -m venv .venv
@@ -200,7 +177,7 @@ GitHub Actions 分别在 amd64 和 arm64 原生机器上构建并离线测试两
 - 单管理员，每个站点一个账号；NodeSeek 与 String 可以同时启用。更多同站点账号可部署多个容器。
 - 仅开放 `8080`；以 UID/GID `10001` 非 root 用户运行。不要增加 worker 数量，否则会重复调度。
 - NodeSeek Cookie、Bark 密钥保存在 `/data/config.json`，String 登录 Token、刷新 Token 和 Bark 配置保存在 `/data/string/config.json`（均为权限 `0600`），不是加密存储。保护数据卷和备份文件；已登录管理员可在面板查看完整凭证，未登录无法读取配置。配置响应禁止缓存，退出登录后清空页面中的配置值，执行消息仍会做脱敏。
-- 面板包含密码哈希、HttpOnly / SameSite 会话、CSRF 验证、登录频率限制。公网使用 HTTPS，并设置 `COOKIE_SECURE=true`。
+- 面板包含密码哈希、HttpOnly / SameSite 会话、CSRF 验证、登录频率限制。公网使用 HTTPS，并在 Compose 中设置 `COOKIE_SECURE: "true"`。
 - Chromium 使用容器内非 root 模式和 `--no-sandbox`；容器保留 Docker 默认隔离，Compose 移除额外能力并启用 `no-new-privileges`。可视化浏览器仅用于所选站点的登录，不用作通用共享浏览器。
-- Cookie/浏览器临时文件、`.env`、数据库和日志通过 `.gitignore` 排除；Docker 构建采用允许列表，只复制程序和依赖文件。
+- Docker 构建只复制程序和依赖文件。含私人配置的 `compose.yaml` 应保存在自己的部署目录，不要提交到公开仓库。
 - 与 NodeSeek 官方无关联。请遵守站点规则，勿用于批量账号或滥用。

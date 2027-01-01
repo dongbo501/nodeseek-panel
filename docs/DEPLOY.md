@@ -1,5 +1,21 @@
 # 部署与维护
 
+## 从旧版迁移
+
+新版只需要 [`compose.yaml`](../compose.yaml)。新安装可直接按[单文件部署](../README.md#单文件部署)启动。旧版用户请先备份数据，保留原来的项目名和 `nodeseek-data` 卷，以免因目录名变化而创建空卷。
+
+在原部署目录中更新 `compose.yaml`，按需把旧 `.env` 的值迁移到本地文件。首次执行 `docker compose up -d` 前请核对以下设置。
+
+| 旧设置 | `compose.yaml` 中的位置 |
+| --- | --- |
+| `ADMIN_PASSWORD` | `environment.ADMIN_PASSWORD`。旧版通过环境变量设置的密码没有写入数据卷，若要沿用请显式填写 |
+| `IMAGE_VARIANT` | `image` 末尾的 `:latest` 或 `:slim` |
+| `BIND_ADDRESS` 和 `PORT` | `ports` 中的主机地址和主机端口，例如 `"127.0.0.1:18081:8080"` |
+| `HOST_DNS` | 按需启用 `dns` 并填写原地址。默认使用 Docker DNS |
+| `COOKIE_SECURE` | `environment.COOKIE_SECURE`，使用 HTTPS 时填 `"true"` |
+
+迁移完成后可以将旧文件移出部署目录。请保护含密码的本地文件，更新镜像时直接执行 `docker compose pull` 和 `docker compose up -d`，无需覆盖本地配置。
+
 ## 数据目录
 
 Compose 默认使用命名卷，容器内路径 `/data`：
@@ -23,28 +39,24 @@ sudo chmod 700 data
 
 ## 宿主机 DNS
 
-Compose 默认使用 `HOST_DNS=172.17.0.1`，即常见 Linux Docker 的宿主机网桥地址。该地址必须有 DNS 服务监听 TCP/UDP 53 端口，并允许来自容器网段的请求；仅在宿主机 `127.0.0.1` 或 `127.0.0.53` 监听的服务无法通过网桥访问。
+默认使用 Docker 的 DNS 配置，通常无需修改。若需指定宿主机 DNS，在 `compose.yaml` 的 `services.nodeseek` 下取消以下两行的注释。
 
-可以用下面的命令查看 Linux 默认 Docker 网桥的宿主机地址：
-
-```bash
-docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'
+```yaml
+    dns:
+      - "172.17.0.1"
 ```
 
-若宿主机使用其他网桥地址，或使用 Docker Desktop / OrbStack，请在 `.env` 中将 `HOST_DNS` 改为容器可达且实际提供 DNS 服务的宿主机 IP。此项需要填写 IP，不能填写 `host.docker.internal` 或 `host-gateway`；也不要填写容器自己的 `127.0.0.1`。修改后重建容器：
+`172.17.0.1` 是常见的 Linux Docker 网桥地址。请根据实际情况改为容器可达的 DNS 服务器 IP。宿主机需在该地址监听 TCP 和 UDP 的 53 端口，并允许来自容器网段的请求。容器自己的 `127.0.0.1` 无法访问宿主机上的 DNS。
+
+修改后重建容器并检查解析结果。
 
 ```bash
-docker compose up -d --force-recreate
-```
-
-验证已配置的 DNS 地址及域名解析：
-
-```bash
+docker compose up -d
 docker inspect nodeseek-panel --format '{{json .HostConfig.Dns}}'
 docker compose exec nodeseek python -c "import socket; print(socket.getaddrinfo('www.nodeseek.com', 443))"
 ```
 
-Compose 网络中的 `/etc/resolv.conf` 可能仍显示 Docker 内置 DNS `127.0.0.11`，它会把外部域名请求转发到这里设置的宿主机 DNS。若解析失败，检查 `HOST_DNS`、宿主机 DNS 监听地址和防火墙设置。
+容器中的 `/etc/resolv.conf` 仍可能显示 Docker 内置 DNS `127.0.0.11`，它会转发外部域名查询。
 
 ## 备份与恢复
 
@@ -86,7 +98,7 @@ location / {
 }
 ```
 
-证书由你的现有代理管理。将 `.env` 中 `COOKIE_SECURE=true` 后执行 `docker compose up -d`。使用子域名根路径部署，例如 `https://signin.example.com/`；目前不支持挂在 `/nodeseek/` 子路径。
+证书由你的现有代理管理。在 `compose.yaml` 中设置 `COOKIE_SECURE: "true"` 后执行 `docker compose up -d`。使用子域名根路径部署，例如 `https://signin.example.com/`；目前不支持挂在 `/nodeseek/` 子路径。
 
 WebSocket 路径是 `/browser/ws`。若面板正常但内嵌浏览器无法连接，检查代理是否保留 Host、Origin 和 Upgrade 头，以及是否支持 WebSocket。不要把 `5900` 或 `9222` 映射到宿主机。
 
@@ -94,13 +106,15 @@ WebSocket 路径是 `/browser/ws`。若面板正常但内嵌浏览器无法连�
 
 ## 修改或重置管理密码
 
-修改 `.env` 中的 `ADMIN_PASSWORD`（至少 12 字符），然后：
+管理密码留空时，面板会复用 `/data/auth.json` 中的密码哈希。若数据卷中没有该文件，面板会生成随机密码并在首次启动日志中显示一次。可用 `docker compose logs nodeseek` 查看尚未轮换的初始日志。
+
+要设置或重置密码，在本地 `compose.yaml` 的 `environment` 中填写 `ADMIN_PASSWORD`，使用至少 12 个字符的强密码。密码中的每个 `$` 需要在 Compose 文件中写成 `$$`。保存后执行以下命令，重新登录即可，无需删除数据。
 
 ```bash
 docker compose up -d --force-recreate
 ```
 
-已有会话会失效，需要重新登录。忘记密码时也可使用此方法，无需删除数据。未设置环境变量时，首次密码只在首次启动日志显示一次，后续重启使用原密码哈希；日志丢失时请通过环境变量设置新密码。
+指定的密码会覆盖自动生成的密码，但不会改写 `auth.json`。如果再次留空，将恢复数据卷中的密码，或在没有密码哈希时生成新密码。请限制本地配置和容器日志的访问权限。
 
 ## 常见问题
 
