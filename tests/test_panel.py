@@ -51,6 +51,18 @@ class PanelTests(unittest.TestCase):
         for path in ('/api/config','/api/status','/api/history','/api/browser','/browser/view','/browser/core/rfb.js'):
             self.assertEqual(self.client.get(path).status_code, 401, path)
 
+    def test_login_options_match_installed_browser(self):
+        self.login()
+        with patch.object(BrowserManager, 'available', return_value=False):
+            page = self.client.get('/').get_data(as_text=True)
+            self.assertIn('role="tablist" hidden', page)
+            self.assertIn('id="cookie-form"', page)
+            response = self.request('browser/start')
+            self.assertEqual(response.status_code, 400)
+            self.assertIn('latest', response.json['error'])
+        with patch.object(BrowserManager, 'available', return_value=True):
+            self.assertNotIn('role="tablist" hidden', self.client.get('/').get_data(as_text=True))
+
     def test_csrf_and_json_required(self):
         self.assertEqual(self.client.post('/api/login', json={'password': 'x'}).status_code,403)
         self.assertEqual(self.client.post('/api/login',data='x',headers={'X-CSRF-Token':self.csrf}).status_code,415)

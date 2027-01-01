@@ -31,6 +31,11 @@ def extract_cookie(cookies):
 
 
 class BrowserManager:
+    @staticmethod
+    def available():
+        return (all(shutil.which(binary) for binary in ("Xvfb", "chromium", "x11vnc"))
+                and Path("/usr/share/novnc/core/rfb.js").is_file())
+
     def __init__(self, config, service):
         self.config, self.service = config, service
         self.lock = threading.RLock()
@@ -54,9 +59,8 @@ class BrowserManager:
                 if config is not None and config.site != self.config.site:
                     raise ValueError("另一个站点的登录浏览器正在运行，请先关闭")
                 return self.status()
-            for binary in ("Xvfb", "chromium", "x11vnc"):
-                if not shutil.which(binary):
-                    raise ValueError("容器浏览器未安装，请使用完整 Docker 镜像")
+            if not self.available():
+                raise ValueError("容器浏览器未安装，请手动填写凭证或使用 latest 完整镜像")
             self._cleanup()
             if config is not None:
                 self.config, self.service = config, service
@@ -72,8 +76,8 @@ class BrowserManager:
                 env.pop(key, None)
             login_url = "https://www.string.ink/dashboard" if self.config.site == "string" else "https://www.nodeseek.com/"
             commands = [
-                ["Xvfb", ":99", "-screen", "0", "1280x800x24", "-nolisten", "tcp", "-ac"],
-                ["chromium", "--no-sandbox", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-background-networking", "--disable-extensions", "--disable-breakpad", "--disable-crash-reporter", "--password-store=basic", "--remote-debugging-port=9222", "--remote-debugging-address=127.0.0.1", "--user-data-dir=" + self.profile, "--window-size=1280,800", "--start-maximized", "--app=" + login_url],
+                ["Xvfb", ":99", "-screen", "0", "1280x800x24", "-nolisten", "tcp", "-ac", "-extension", "GLX"],
+                ["chromium", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-background-networking", "--disable-extensions", "--disable-breakpad", "--disable-crash-reporter", "--password-store=basic", "--remote-debugging-port=9222", "--remote-debugging-address=127.0.0.1", "--user-data-dir=" + self.profile, "--window-size=1280,800", "--start-maximized", "--app=" + login_url],
                 ["x11vnc", "-display", ":99", "-localhost", "-rfbport", "5900", "-forever", "-shared", "-nopw", "-quiet"],
             ]
             self.generation += 1

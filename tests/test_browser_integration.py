@@ -2,6 +2,7 @@
 import json
 import base64
 import os
+import socket
 import subprocess
 import tempfile
 import time
@@ -19,6 +20,12 @@ from panel.service import Service
 
 @unittest.skipUnless(os.environ.get('RUN_BROWSER_TESTS') == '1', '仅在完整 Docker 镜像中运行')
 class BrowserIntegrationTests(unittest.TestCase):
+    def test_login_page_resources(self):
+        for asset in ('core/rfb.js', 'vendor/pako/lib/zlib/inflate.js'):
+            self.assertTrue(Path('/usr/share/novnc', asset).is_file(), asset)
+        fonts = subprocess.check_output(['fc-list', ':lang=zh-cn', 'family'])
+        self.assertTrue(fonts.strip(), '缺少中文字体')
+
     def test_string_local_storage_capture_and_cleanup(self):
         """拦截导航，用离线 String 来源页面验证真实 Chromium 的 localStorage 导入。"""
         with tempfile.TemporaryDirectory() as directory:
@@ -103,6 +110,8 @@ class BrowserIntegrationTests(unittest.TestCase):
                     time.sleep(.2)
                 self.assertTrue(browser.status()['ready'])
                 self.assertFalse(config.get()['cookie'])
+                with socket.create_connection(('127.0.0.1', 5900), timeout=5) as vnc:
+                    self.assertEqual(vnc.recv(4, socket.MSG_WAITALL), b'RFB ')
                 with urllib.request.urlopen('http://127.0.0.1:9222/json/list',timeout=3) as r:
                     page = next(p for p in json.load(r) if p['type']=='page')
                 page_ws = websocket.create_connection(page['webSocketDebuggerUrl'],timeout=3,suppress_origin=True)

@@ -1,7 +1,10 @@
 services:
   nodeseek:
-    image: ghcr.io/dongbo501/nodeseek-panel:latest
-    build: .
+    image: ghcr.io/dongbo501/nodeseek-panel:${IMAGE_VARIANT:-latest}
+    build:
+      context: .
+      args:
+        VARIANT: ${IMAGE_VARIANT:-latest}
     container_name: nodeseek-panel
     restart: unless-stopped
     ports:

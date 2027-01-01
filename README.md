@@ -9,7 +9,12 @@
 - 一个容器、一个对外端口 `8080`，不需要 Redis、数据库容器或独立浏览器服务。
 - `linux/amd64` / `linux/arm64` 镜像，适用于常见服务器、NAS 和 Apple Silicon。
 
-镜像：`ghcr.io/dongbo501/nodeseek-panel:latest`
+| 镜像 | 适用场景 |
+| --- | --- |
+| `ghcr.io/dongbo501/nodeseek-panel:latest` | 默认完整版，可在容器浏览器里登录，也可手动填写凭证 |
+| `ghcr.io/dongbo501/nodeseek-panel:slim` | 精简版，不含浏览器。适合已有凭证、希望减少下载量和磁盘占用的用户 |
+
+两个版本都支持网页管理、定时签到、String 续期、Bark 通知和历史记录。可先用完整版登录，再切换到精简版。切换时沿用同一份 `/data`，凭证过期后可手动更新或切回完整版登录。
 
 源码：[dongbo501/nodeseek-panel](https://github.com/dongbo501/nodeseek-panel)
 
@@ -17,7 +22,7 @@
 
 ## 快速部署
 
-需要 Docker Engine 和 Docker Compose v2。建议至少 1 GB 可用内存；打开浏览器时建议预留 2 GB。内置浏览器会使镜像明显大于纯 Python 镜像，但仅在登录期间启动浏览器进程。
+需要 Docker Engine 和 Docker Compose v2。建议至少 1 GB 可用内存，打开浏览器时建议预留 2 GB。完整版仅在登录期间启动浏览器进程。发布镜像使用 zstd 压缩，旧版 Docker 如无法拉取，可升级 Docker 或按[本地构建与测试](#本地构建与测试)从源码构建。
 
 ```bash
 git clone https://github.com/dongbo501/nodeseek-panel.git
@@ -29,11 +34,14 @@ cp .env.example .env
 
 ```dotenv
 ADMIN_PASSWORD=这里替换为至少12位的独立强密码
+IMAGE_VARIANT=latest
 BIND_ADDRESS=127.0.0.1
 PORT=8080
 COOKIE_SECURE=false
 HOST_DNS=172.17.0.1
 ```
+
+使用精简版时将 `.env` 中的 `IMAGE_VARIANT` 设为 `slim`，使用完整版时设为 `latest` 或省略。修改后执行下方的拉取和启动命令即可，无需删除数据卷。
 
 容器默认把 DNS 请求交给宿主机的 `172.17.0.1`（常见 Linux Docker 网桥地址）。宿主机需在该地址的 TCP/UDP 53 端口提供 DNS 服务；使用自定义网桥、Docker Desktop 或 OrbStack 时，请将 `HOST_DNS` 改为容器可访问且提供 DNS 服务的宿主机 IP。详见 [宿主机 DNS 配置](docs/DEPLOY.md#宿主机-dns)。
 
@@ -64,7 +72,9 @@ docker run -d --name nodeseek-panel --restart unless-stopped \
 docker logs nodeseek-panel
 ```
 
-`--dns` 请按宿主机实际 DNS 地址调整；`docker run --env-file .env` 不会自动应用 `HOST_DNS`，必须显式传入 `--dns`。
+使用精简版时将镜像名末尾的 `:latest` 改为 `:slim`。
+
+`--dns` 请按宿主机实际 DNS 地址调整。`docker run --env-file .env` 不会自动应用 `HOST_DNS`，必须显式传入 `--dns`。
 
 未设置 `ADMIN_PASSWORD` 时首次启动自动生成管理密码，仅在容器日志中显示一次，密码哈希保存在数据卷中。也可以使用 `--env-file .env` 指定密码。管理员密码与 NodeSeek 账号密码相互独立。
 
@@ -83,7 +93,7 @@ docker logs nodeseek-panel
 
 登录管理面板后，Cookie、User-Agent 和 Bark 地址均显示当前完整值；保存或刷新页面后仍然显示。提交空的 Cookie / Bark 表示保留原值，只有勾选清除选项才会删除。配置接口仅向已登录的管理员返回这些值。
 
-### 方式二：在容器浏览器中手工登录
+### 方式二：在容器浏览器中手工登录（仅完整版）
 
 1. 打开 **账号与 Cookie → 容器浏览器登录**。
 2. 点击 **打开登录浏览器**，等待嵌入式浏览器连接。
@@ -99,8 +109,8 @@ docker logs nodeseek-panel
 ## String 普通签到
 
 1. 在面板顶部 **签到站点** 选择 **String**。
-2. 选择 **容器浏览器登录** 并打开浏览器，亲自完成 String 登录。检测到 `https://www.string.ink` 的 `auth_token` 和 `refresh_token` 后，自动导入并关闭临时浏览器。只读取这个精确来源的两个 String 凭证，不导入 Google 的登录凭证。
-3. 如果容器内无法完成 Google 等登录方式，可在自己的浏览器登录 [String 控制台](https://www.string.ink/dashboard)，打开开发者工具 → **Application / 应用 → Local Storage / 本地存储 → https://www.string.ink**，把同一会话的 `auth_token` 和 `refresh_token` 分别填入面板的 **String 登录 Token** 和 **刷新 Token**。不要填模型调用用的 API Key，也不要带 `Bearer ` 前缀。
+2. 精简版请直接跳到第 3 步。完整版选择 **容器浏览器登录** 并打开浏览器，亲自完成 String 登录。检测到 `https://www.string.ink` 的 `auth_token` 和 `refresh_token` 后，自动导入并关闭临时浏览器。只读取这个精确来源的两个 String 凭证，不导入 Google 的登录凭证。
+3. 手动配置时，在自己的浏览器登录 [String 控制台](https://www.string.ink/dashboard)，打开开发者工具 → **Application / 应用 → Local Storage / 本地存储 → https://www.string.ink**，把同一会话的 `auth_token` 和 `refresh_token` 分别填入面板的 **String 登录 Token** 和 **刷新 Token**。不要填模型调用用的 API Key，也不要带 `Bearer ` 前缀。
 4. 保存后点击 **立即签到**。如果当天已经签过，执行记录会显示「今日已签到」和当天积分；否则提交普通签到并再次查询状态确认结果。
 5. 在 String 的 **计划与通知** 中设置时间和 Bark 地址。NodeSeek 和 String 分别调度；只有一个容器登录浏览器，可按顺序为两个站点登录。
 
@@ -170,7 +180,7 @@ docker compose down
 
 ```bash
 docker compose build
-docker compose up -d --no-build
+docker compose up -d --no-build --pull never
 
 # Python 3.12 推荐；测试不访问 NodeSeek，不使用你的真实 Cookie
 python3 -m venv .venv
@@ -183,7 +193,7 @@ python -m unittest discover -s tests -v
 
 代码结构：`nodeseek_signin.py` 为签到核心；`panel/web.py` 为网页 API 和鉴权；`panel/service.py` 为调度与历史；`panel/browser.py` 为临时浏览器与 Cookie 导入；`panel/static/` 与 `panel/templates/` 为前端。
 
-仓库的 GitHub Actions 会先运行测试，再分别在 amd64 和 arm64 原生机器上构建并运行真实浏览器集成测试，两边通过后才发布多架构镜像。推送 `main` 更新 `latest` 与提交 SHA 标签，推送 `v*` 标签产生版本标签。Fork 后镜像名自动采用自己的仓库路径。首次发布 GHCR 包需设为 Public，才能无需登录拉取。
+GitHub Actions 分别在 amd64 和 arm64 原生机器上构建并离线测试两个版本。完整版额外使用真实 Chromium 验证离线测试页面的凭证导入，并检查中文字体和 VNC 连接。全部通过后才发布多架构镜像。推送 `main` 更新 `latest` 和 `slim`，并生成 `sha-<短提交号>` 和 `sha-<短提交号>-slim`。推送 `v*` 标签产生对应的版本标签。Fork 后镜像名自动采用自己的仓库路径。首次发布 GHCR 包需设为 Public，才能无需登录拉取。
 
 ## 数据与边界
 

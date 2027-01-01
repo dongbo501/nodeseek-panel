@@ -1,7 +1,8 @@
 **
 !requirements.txt
 !nodeseek_signin.py
-!panel/
-!panel/**
-panel/**/__pycache__/
+!panel/*.py
+!panel/static/*.js
+!panel/static/*.css
+!panel/templates/*.html
 !Dockerfile

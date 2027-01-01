@@ -5,6 +5,7 @@ let csrf = '', config = null, active = false, polling = false, lastImport = null
 let selectedSite = 'nodeseek', actions = 0;
 const siteNames = {nodeseek: 'NodeSeek', string: 'String'};
 const siteButtons = [...document.querySelectorAll('.site-option')];
+const browserAvailable = !$('account-tabs').hidden;
 const configured = () => Boolean(config?.credential_configured);
 const labels = {ok: '签到成功', already: '今日已签到', fail: '执行失败', running: '正在执行'};
 function setSiteButtonsDisabled(disabled) { for (const button of siteButtons) button.disabled = disabled; }
@@ -28,7 +29,8 @@ function fillConfig(c) {
   $('access-token').value = c.access_token || ''; $('refresh-token').value = c.refresh_token || ''; $('clear-tokens').checked = false;
   $('cookie-field').hidden = isString; $('clear-cookie-label').hidden = isString; $('string-fields').hidden = !isString; $('random-row').hidden = isString;
   $('site-description').textContent = isString ? '管理 String 普通签到；按网站 UTC+8 日期判断，今日已签到会自动跳过。' : '管理你的 NodeSeek 每日签到，把时间留给发现。';
-  $('account-description').textContent = isString ? '导入同一登录会话的两个 Token，支持自动续期。签到 Plus 由网站根据用量自动发放，奖励券请到网站手动开启。' : '已有 Cookie 可直接填写，也可以在容器内登录后自动导入。';
+  $('account-description').textContent = isString ? '导入同一登录会话的两个 Token，支持自动续期。签到 Plus 由网站根据用量自动发放，奖励券请到网站手动开启。'
+    : browserAvailable ? '已有 Cookie 可直接填写，也可以在容器内登录后自动导入。' : '请从已登录的浏览器中复制 Cookie 和 User-Agent。';
   $('browser-guide-text').textContent = `打开浏览器 → 手工登录 ${siteNames[selectedSite]} → 自动导入${isString ? '两个登录 Token' : ' Cookie'}。验证码由你完成，检测到登录会话后浏览器自动关闭。`;
   $('browser-frame').title = `${siteNames[selectedSite]} 容器登录浏览器`;
   $('cookie-status').textContent = c.cookie_from_env ? '环境变量配置' : configured() ? '登录凭证已配置' : '待配置登录凭证';
@@ -74,7 +76,21 @@ async function renderBrowser(b) {
   if (!b.running) $('browser-frame').removeAttribute('src');
   if (b.imported_at && b.imported_at !== lastImport) { const site = selectedSite; lastImport = b.imported_at; const c = await api('config'); if (!active || site !== selectedSite) return; fillConfig(c); showAccountMode('manual'); toast('已自动导入登录凭证和 User-Agent，当前值已显示'); }
 }
-async function refresh() { if (!active || polling) return; polling = true; const site = selectedSite; try { const [s,h,b] = await Promise.all([api('status'),api('history'),api('browser')]); if (!active || site !== selectedSite) return; renderStatus(s); renderHistory(h.items); await renderBrowser(b); } finally { polling = false; if (active && site !== selectedSite) void refresh().catch(e => toast(e.message, true)); } }
+async function refresh() {
+  if (!active || polling) return;
+  polling = true;
+  const site = selectedSite;
+  try {
+    const [s, h, b] = await Promise.all([api('status'), api('history'), browserAvailable && api('browser')]);
+    if (!active || site !== selectedSite) return;
+    renderStatus(s);
+    renderHistory(h.items);
+    if (b) await renderBrowser(b);
+  } finally {
+    polling = false;
+    if (active && site !== selectedSite) void refresh().catch(e => toast(e.message, true));
+  }
+}
 async function enter() { fillConfig(await api('config')); active = true; $('login').hidden = true; $('dashboard').hidden = false; await refresh(); }
 function action(id, fn, event = 'click') { $(id).addEventListener(event, async e => { e.preventDefault(); const button = e.currentTarget.tagName === 'FORM' ? e.currentTarget.querySelector('button[type=submit]') : e.currentTarget; button.disabled = true; actions++; setSiteButtonsDisabled(true); try { await fn(); } catch (e) { toast(e.message, true); } finally { actions--; setSiteButtonsDisabled(actions > 0); button.disabled = id === 'run' ? running || !configured() : id === 'browser-start' ? browserRunning || config?.cookie_from_env : false; } }); }
 action('login-form', async () => { const s = await api('session'); csrf = s.csrf; const r = await api('login', 'POST', {password: $('password').value}); csrf = r.csrf; $('password').value = ''; await enter(); }, 'submit');

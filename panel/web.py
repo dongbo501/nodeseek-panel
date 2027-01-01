@@ -131,7 +131,7 @@ def create_app(data_dir=None, start_scheduler=True, runner=None):
 
     @app.get("/")
     def index():
-        return render_template("index.html")
+        return render_template("index.html", browser_available=browser.available())
 
     @app.get("/healthz")
     def health():
